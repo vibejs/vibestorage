@@ -10,11 +10,17 @@ export type StorageModuleOptions = StorageOptions;
 /** Provides `Storage`. Import `StorageModule.forRoot({ driver, maxBytes, maxFiles, types })`. */
 @Module({})
 export class StorageModule {
-  static forRoot(options: StorageModuleOptions): DynamicModule {
+  /** A function runs when the server starts, so it can read the environment and `inject()`. */
+  static forRoot(options: StorageModuleOptions | (() => StorageModuleOptions)): DynamicModule {
     return {
       module: StorageModule,
       global: true,
-      providers: [{ provide: STORAGE, useValue: new Storage(options) }],
+      providers: [
+        {
+          provide: STORAGE,
+          useFactory: () => new Storage(typeof options === "function" ? options() : options),
+        },
+      ],
       exports: [STORAGE],
     };
   }
