@@ -1,6 +1,7 @@
 export type { ObjectBody, StorageDriver, StoredPut } from "./driver.ts";
 export {
   STORAGE_DRIVER_FAILED,
+  STORAGE_EXISTS,
   STORAGE_INVALID_CONFIG,
   STORAGE_INVALID_KEY,
   STORAGE_INVALID_SIGNATURE,

@@ -13,6 +13,8 @@ export interface StoredPut {
   readonly bytes: Uint8Array;
   readonly type: string;
   readonly filename?: string;
+  /** When false, a driver must leave an existing object alone and raise `STORAGE_EXISTS`. */
+  readonly overwrite: boolean;
 }
 
 /**

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { StorageDriver, StoredPut } from "./driver.ts";
 import {
   STORAGE_DRIVER_FAILED,
+  STORAGE_EXISTS,
   STORAGE_INVALID_CONFIG,
   STORAGE_INVALID_KEY,
   STORAGE_NOT_FOUND,
@@ -43,6 +44,9 @@ class Memory {
         throw new StorageError(STORAGE_DRIVER_FAILED, "S3 PUT failed (500).");
       }
       if (this.failPut) throw new Error("disk full");
+      if (!object.overwrite && this.objects.has(object.key)) {
+        throw new StorageError(STORAGE_EXISTS, "taken");
+      }
       this.puts.push(object);
       this.objects.set(object.key, object);
     },
@@ -291,6 +295,23 @@ describe("upload", () => {
       file({ filename: `${"n".repeat(2000)}.png`, bytes: png("q") }),
     ]);
     expect(long[0]?.key.length).toBeLessThanOrEqual(1024);
+  });
+
+  it("never replaces or rolls back an object that was there before", async () => {
+    const memory = new Memory();
+    const storage = store(memory);
+    await storage.put({ key: "b.png", bytes: png("old"), type: "image/png" });
+    const upload = storage.upload([file({ filename: "a.png" }), file({ filename: "b.png" })], {
+      key: (item) => item.filename,
+    });
+    await expect(upload).rejects.toMatchObject({ code: STORAGE_EXISTS });
+    expect(memory.deleted).toEqual(["a.png"]);
+    expect((await storage.get("b.png")).bytes).toEqual(png("old"));
+    await expect(
+      storage.put({ key: "b.png", bytes: png("new"), type: "image/png" }),
+    ).rejects.toMatchObject({ code: STORAGE_EXISTS });
+    await storage.put({ key: "b.png", bytes: png("new"), type: "image/png", overwrite: true });
+    expect((await storage.get("b.png")).bytes).toEqual(png("new"));
   });
 
   it("rolls back stored files when a later put fails", async () => {

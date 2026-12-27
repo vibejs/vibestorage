@@ -3,7 +3,12 @@ import { mkdirSync, realpathSync } from "node:fs";
 import { mkdir, readFile, rename, rm, writeFile } from "node:fs/promises";
 import { join, resolve } from "node:path";
 import type { ObjectBody, StorageDriver } from "./driver.ts";
-import { STORAGE_INVALID_CONFIG, STORAGE_INVALID_SIGNATURE, StorageError } from "./errors.ts";
+import {
+  STORAGE_EXISTS,
+  STORAGE_INVALID_CONFIG,
+  STORAGE_INVALID_SIGNATURE,
+  StorageError,
+} from "./errors.ts";
 import { assertKey } from "./key.ts";
 import { assertExpires, optionalFilename } from "./limits.ts";
 
@@ -64,8 +69,18 @@ function location(root: string, key: string): { dir: string; body: string; meta:
   return { dir, body: join(dir, hash), meta: join(dir, `${hash}.json`) };
 }
 
-function isEnoent(error: unknown): boolean {
-  return (error as { code?: unknown }).code === "ENOENT";
+function hasCode(error: unknown, code: string): boolean {
+  return (error as { code?: unknown }).code === code;
+}
+
+/** Creates the empty body file of a new object. Of two writers, one gets the key. */
+async function takeKey(body: string, key: string): Promise<void> {
+  try {
+    await writeFile(body, "", { flag: "wx" });
+  } catch (error) {
+    if (!hasCode(error, "EEXIST")) throw error;
+    throw new StorageError(STORAGE_EXISTS, `An object is already stored for ${key}.`);
+  }
 }
 
 function unreadable(): Error {
@@ -93,7 +108,7 @@ async function readBody(path: string): Promise<Uint8Array> {
   try {
     return Uint8Array.from(await readFile(path));
   } catch (error) {
-    if (isEnoent(error)) {
+    if (hasCode(error, "ENOENT")) {
       throw new Error("The local object is missing its body.", { cause: error });
     }
     throw error;
@@ -186,16 +201,25 @@ export function localDisk(options: LocalDiskOptions): StorageDriver {
       assertKey(object.key);
       const place = location(root, object.key);
       await mkdir(place.dir, { recursive: true });
-      const tmp = join(place.dir, `.${randomUUID()}.tmp`);
-      await writeFile(tmp, object.bytes);
-      await rename(tmp, place.body);
       const filename = optionalFilename(object.filename);
       const record = {
         key: object.key,
         type: object.type,
         ...(filename === undefined ? {} : { filename }),
       };
-      await writeFile(place.meta, JSON.stringify(record));
+      const body = join(place.dir, `.${randomUUID()}.tmp`);
+      const meta = `${body}.json`;
+      try {
+        await writeFile(body, object.bytes);
+        await writeFile(meta, JSON.stringify(record));
+        // After everything that can fail for lack of space, so a failed `put` does not keep the key.
+        if (!object.overwrite) await takeKey(place.body, object.key);
+        await rename(body, place.body);
+        await rename(meta, place.meta);
+      } finally {
+        await rm(body, { force: true });
+        await rm(meta, { force: true });
+      }
     },
     async get(key) {
       assertKey(key);
@@ -204,7 +228,7 @@ export function localDisk(options: LocalDiskOptions): StorageDriver {
       try {
         raw = await readFile(place.meta, "utf8");
       } catch (error) {
-        if (isEnoent(error)) return undefined;
+        if (hasCode(error, "ENOENT")) return undefined;
         throw error;
       }
       const meta = metaRecord(raw, key);
