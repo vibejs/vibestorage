@@ -50,9 +50,10 @@ function headerEntries(
   return Object.entries(normalized).sort((left, right) => left[0].localeCompare(right[0]));
 }
 
+/** SigV4 sorts by code point, so `X-Amz-Date` comes before `response-content-disposition`. */
 export function canonicalQuery(query: Readonly<Record<string, string>>): string {
   return Object.entries(query)
-    .sort((left, right) => left[0].localeCompare(right[0]))
+    .sort((left, right) => (left[0] < right[0] ? -1 : 1))
     .map(([name, value]) => `${awsUriEncode(name)}=${awsUriEncode(value)}`)
     .join("&");
 }

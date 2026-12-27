@@ -136,6 +136,33 @@ describe("Storage limits", () => {
     ).rejects.toMatchObject({ code: STORAGE_INVALID_CONFIG });
   });
 
+  it("accepts a type that can run scripts only by its name", async () => {
+    const memory = new Memory();
+    const put = (types: readonly string[], type: string) =>
+      store(memory, { types }).put({ key: type, bytes: png("x"), type });
+    const wildcards = ["image/*", "text/*", "application/*"];
+    for (const type of [
+      "image/svg+xml",
+      "IMAGE/SVG+XML; charset=utf-8",
+      "image/svg+xml,x",
+      "text/html",
+      "text/html,x",
+      "text/xml",
+      "text/xsl",
+      "application/xml",
+      "application/xhtml+xml",
+    ]) {
+      await expect(put(wildcards, type)).rejects.toMatchObject({
+        code: STORAGE_TYPE_REJECTED,
+      });
+    }
+    expect(memory.puts).toHaveLength(0);
+    await put(wildcards, "image/vnd.microsoft.icon");
+    await put(wildcards, "text/plain; charset=utf-8");
+    await put([...wildcards, "image/svg+xml"], "image/svg+xml");
+    expect(memory.puts).toHaveLength(3);
+  });
+
   it("rejects unsafe keys before calling the driver", async () => {
     const memory = new Memory();
     const storage = store(memory);
