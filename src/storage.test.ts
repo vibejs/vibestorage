@@ -1,5 +1,5 @@
 import { readFileSync } from "node:fs";
-import { JsonLogger, Module, VibeFactory } from "@usevibejs/server";
+import { JsonLogger, Module, VibeFactory, inject, token } from "@usevibejs/server";
 import { describe, expect, it } from "vitest";
 import type { StorageDriver, StoredPut } from "./driver.ts";
 import {
@@ -325,36 +325,50 @@ describe("upload", () => {
 });
 
 describe("module", () => {
+  const appOptions = { logger: new JsonLogger({ level: "silent" }) };
+  const limits = { maxBytes: 10, maxFiles: 2, types: ["image/png"] };
+
   it("provides Storage and rejects a driver without methods", async () => {
     const memory = new Memory();
-    @Module({
-      imports: [
-        StorageModule.forRoot({
-          driver: memory.driver,
-          maxBytes: 10,
-          maxFiles: 2,
-          types: ["image/png"],
-        }),
-      ],
-    })
+    @Module({ imports: [StorageModule.forRoot({ driver: memory.driver, ...limits })] })
     class AppModule {}
-    const app = await VibeFactory.create(AppModule, {
-      logger: new JsonLogger({ level: "silent" }),
-    });
+    const app = await VibeFactory.create(AppModule, appOptions);
     const storage = app.get(STORAGE);
     expect(await storage.put({ key: "a.png", bytes: png("h"), type: "image/png" })).toMatchObject({
       key: "a.png",
       size: 1,
     });
     await app.close();
-    expect(() =>
-      StorageModule.forRoot({
-        driver: { ...memory.driver, put: undefined as unknown as StorageDriver["put"] },
-        maxBytes: 10,
-        maxFiles: 1,
-        types: ["image/png"],
-      }),
-    ).toThrow(expect.objectContaining({ code: STORAGE_INVALID_CONFIG }));
+    const driver = { ...memory.driver, put: undefined as unknown as StorageDriver["put"] };
+    @Module({ imports: [StorageModule.forRoot({ driver, ...limits })] })
+    class BrokenModule {}
+    await expect(VibeFactory.create(BrokenModule, appOptions)).rejects.toMatchObject({
+      cause: expect.objectContaining({ code: STORAGE_INVALID_CONFIG }),
+    });
+  });
+
+  it("reads the module options when the server starts", async () => {
+    const DRIVER = token<StorageDriver>("DRIVER");
+    const memory = new Memory();
+    @Module({
+      global: true,
+      providers: [{ provide: DRIVER, useValue: memory.driver }],
+      exports: [DRIVER],
+    })
+    class DriverModule {}
+    let reads = 0;
+    const storageModule = StorageModule.forRoot(() => {
+      reads += 1;
+      return { driver: inject(DRIVER), ...limits };
+    });
+    @Module({ imports: [DriverModule, storageModule] })
+    class AppModule {}
+    expect(reads).toBe(0);
+    const app = await VibeFactory.create(AppModule, appOptions);
+    expect(reads).toBe(1);
+    await app.get(STORAGE).put({ key: "a.png", bytes: png("h"), type: "image/png" });
+    expect(memory.puts).toHaveLength(1);
+    await app.close();
   });
 });
 

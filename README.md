@@ -47,20 +47,26 @@ await storage.upload(ctx.files);
 
 ```ts
 import { s3Driver, StorageModule } from "@usevibejs/storage";
+import { inject } from "@usevibejs/server";
 
-StorageModule.forRoot({
-  driver: s3Driver({
-    bucket: "assets",
-    endpoint: "https://accountid.r2.cloudflarestorage.com",
-    region: "auto",
-    accessKeyId: process.env.R2_ACCESS_KEY_ID ?? "",
-    secretAccessKey: process.env.R2_SECRET_ACCESS_KEY ?? "",
-  }),
-  maxBytes: 5_000_000,
-  maxFiles: 4,
-  types: ["image/png", "image/*"],
+StorageModule.forRoot(() => {
+  const config = inject(AppConfig);
+  return {
+    driver: s3Driver({
+      bucket: "assets",
+      endpoint: "https://accountid.r2.cloudflarestorage.com",
+      region: "auto",
+      accessKeyId: config.R2_ACCESS_KEY_ID,
+      secretAccessKey: config.R2_SECRET_ACCESS_KEY,
+    }),
+    maxBytes: 5_000_000,
+    maxFiles: 4,
+    types: ["image/png", "image/*"],
+  };
 });
 ```
+
+The function runs when the server starts, so loading the modules needs no keys. `AppConfig` is the class from `defineConfig()` of vibe.js, which a global module provides. `forRoot()` also takes the options themselves.
 
 Inject `STORAGE` and call `upload`, `put`, `get`, `delete`, or `signedReadUrl`. Pass `client` to `s3Driver` to supply your own S3 client. Omit it to use `fetch`.
 
