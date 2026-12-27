@@ -1,7 +1,7 @@
 {
   "name": "@usevibejs/storage",
   "version": "0.1.0",
-  "description": "Object storage for vibe.js. Local disk and S3-compatible drivers, including R2.",
+  "description": "Object storage for vibe.js. Local disk and S3-compatible drivers, including R2. Experimental.",
   "keywords": [
     "r2",
     "s3",
