@@ -35,6 +35,31 @@ describe("SigV4", () => {
     );
   });
 
+  it("matches the AWS SDK for a URL that overrides a response header", () => {
+    const query = {
+      "X-Amz-Algorithm": "AWS4-HMAC-SHA256",
+      "X-Amz-Content-Sha256": UNSIGNED_PAYLOAD,
+      "X-Amz-Credential": "AKID/20130524/auto/s3/aws4_request",
+      "X-Amz-Date": "20130524T000000Z",
+      "X-Amz-Expires": "86400",
+      "X-Amz-SignedHeaders": "host",
+      "response-content-disposition": "attachment",
+    };
+    const signed = sign({
+      method: "GET",
+      path: "/assets/photos/a%20b%21%2A.png",
+      query,
+      headers: { host: "accountid.r2.cloudflarestorage.com" },
+      payloadHash: UNSIGNED_PAYLOAD,
+      region: "auto",
+      secretAccessKey: "secretsecretsecret",
+      amzDate: "20130524T000000Z",
+    });
+    expect(signed.signature).toBe(
+      "d6addaaf7a6c5b6d74299f6979ebf13961e1b07a52dcb71fb9ab606052f9a8fe",
+    );
+  });
+
   it("collapses header whitespace and ignores header case", () => {
     const left = sign({
       method: "GET",

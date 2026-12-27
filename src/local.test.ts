@@ -1,3 +1,4 @@
+import { createHmac } from "node:crypto";
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -238,6 +239,20 @@ describe("localDisk", () => {
     );
     const fresh = await disk.signedReadUrl("a.png", 600, new Date());
     expect(verifyLocalRead(options(dir), fresh)).toBe("a.png");
+  });
+
+  it("does not check a URL with a secret that localDisk refuses", async () => {
+    const now = new Date("2026-01-02T03:04:05.000Z");
+    const expires = now.getTime() / 1000 + 60;
+    for (const weak of ["", "short", undefined as unknown as string]) {
+      const forged = createHmac("sha256", weak ?? "")
+        .update(`v1\n${expires}\nprivate.pdf`)
+        .digest("base64url");
+      const url = `https://app.example/files/private.pdf?expires=${expires}&sig=${forged}`;
+      expect(() =>
+        verifyLocalRead({ baseUrl: "https://app.example/files", secret: weak }, url, now),
+      ).toThrow(expect.objectContaining({ code: STORAGE_INVALID_CONFIG }));
+    }
   });
 
   it("reports unreadable metadata and a missing body", async () => {

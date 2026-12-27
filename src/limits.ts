@@ -32,7 +32,18 @@ export function assertExpires(expiresIn: number): void {
   }
 }
 
-/** Copies and normalizes media-type patterns. A trailing `/*` matches every subtype. */
+/**
+ * Whether a wildcard may match `media`. A browser runs the scripts in HTML and in XML types such as
+ * SVG. It also reads `image/svg+xml,x` as SVG, so a wildcard takes only plain names.
+ */
+function wildcardSafe(media: string): boolean {
+  return /^[\w.+-]+\/[\w.+-]+$/.test(media) && !/^text\/(?:html|xsl)$|[/+]xml$/.test(media);
+}
+
+/**
+ * Copies and normalizes media-type patterns. A trailing `/*` matches every subtype in which a
+ * browser runs no scripts.
+ */
 export function normalizePatterns(types: readonly string[]): readonly string[] {
   if (!Array.isArray(types) || types.length === 0) {
     throw new StorageError(
@@ -62,7 +73,8 @@ export function typeAllowed(type: string, patterns: readonly string[]): boolean 
   const media = normalizedType(type);
   if (media === "") return false;
   return patterns.some((pattern) => {
-    if (pattern.endsWith("/*")) return media.startsWith(pattern.slice(0, -1));
+    if (pattern.endsWith("/*"))
+      return media.startsWith(pattern.slice(0, -1)) && wildcardSafe(media);
     return media === pattern;
   });
 }

@@ -107,6 +107,7 @@ describe("s3Driver", () => {
     expect(url).toContain("%2Fauto%2F");
     expect(url).toContain("X-Amz-Expires=86400");
     expect(url).toContain("X-Amz-Signature=");
+    expect(new URL(url).searchParams.get("response-content-disposition")).toBe("attachment");
     const other = await s3Driver({
       ...credentials,
       client,

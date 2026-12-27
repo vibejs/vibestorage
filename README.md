@@ -21,12 +21,11 @@ pnpm add @usevibejs/storage @usevibejs/server
 ```ts
 import { localDisk, Storage, verifyLocalRead } from "@usevibejs/storage";
 
+const baseUrl = "https://app.example/files";
+const secret = config.STORAGE_SECRET;
+
 const storage = new Storage({
-  driver: localDisk({
-    root: "./uploads",
-    baseUrl: "https://app.example/files",
-    secret: "replace-with-a-long-secret",
-  }),
+  driver: localDisk({ root: "./uploads", baseUrl, secret }),
   maxBytes: 1_000_000,
   maxFiles: 4,
   types: ["image/png", "image/*"],
@@ -35,17 +34,34 @@ const storage = new Storage({
 await storage.put({ key: "photos/a.png", bytes, type: "image/png", filename: "a.png" });
 const object = await storage.get("photos/a.png");
 const url = await storage.signedReadUrl("photos/a.png", { expiresIn: 300 });
-const key = verifyLocalRead({ baseUrl: "https://app.example/files", secret }, url);
-await storage.delete(key);
+await storage.delete("photos/a.png");
 
 await storage.upload(ctx.files);
 ```
 
-`ctx.files` is the array from `files({ maxBytes, maxFiles, types })`. A type ending in `/*` matches that type's subtypes.
+`ctx.files` is the array from `files({ maxBytes, maxFiles, types })`. A type ending in `/*` matches that type's subtypes, except the ones in which a browser runs scripts: HTML, XML and SVG. Add `"image/svg+xml"` to accept SVG files. The type is what the client says. Nothing checks it against the bytes.
+
+## Local files
+
+Anyone who knows the secret can sign a URL for every file. Read it from the environment, and make it with a command such as `openssl rand -hex 32`. A secret of less than 16 characters is refused.
+
+Your application answers the signed URLs of the local driver, from its own origin. Send the file as an attachment, so that a browser saves it and does not run a script in it. Images and videos in a page still work.
+
+```ts
+const key = verifyLocalRead({ baseUrl, secret }, request.url);
+const object = await storage.get(key);
+return new Response(object.bytes, {
+  headers: {
+    "content-type": object.type,
+    "content-disposition": "attachment",
+    "x-content-type-options": "nosniff",
+  },
+});
+```
 
 ## S3 and R2
 
-`region: "auto"` and the default path-style URL are the R2 settings. An `*.amazonaws.com` endpoint uses virtual-hosted URLs unless `forcePathStyle` is set. Signed read URLs are SigV4 query strings. S3 or R2 checks them; this package does not.
+`region: "auto"` and the default path-style URL are the R2 settings. An `*.amazonaws.com` endpoint uses virtual-hosted URLs unless `forcePathStyle` is set. Signed read URLs are SigV4 query strings. S3 or R2 checks them; this package does not. They ask for `Content-Disposition: attachment`.
 
 ```ts
 import { s3Driver, StorageModule } from "@usevibejs/storage";

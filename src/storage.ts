@@ -56,7 +56,7 @@ export interface StorageOptions {
   readonly driver: StorageDriver;
   readonly maxBytes: number;
   readonly maxFiles: number;
-  /** Media types. A trailing `/*` matches every subtype. */
+  /** Media types. A trailing `/*` matches every subtype except HTML, XML and SVG: name those. */
   readonly types: readonly string[];
   readonly now?: () => Date;
 }
@@ -127,7 +127,7 @@ export class Storage {
 
   /**
    * A URL that can be fetched until it expires. Local URLs are checked with `verifyLocalRead`.
-   * S3 and R2 check the signature themselves.
+   * S3 and R2 check the signature themselves, and send the object as an attachment.
    */
   async signedReadUrl(key: string, options: SignedReadOptions): Promise<string> {
     assertKey(key);
