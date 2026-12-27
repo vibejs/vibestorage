@@ -115,6 +115,15 @@ async function readBody(path: string): Promise<Uint8Array> {
   }
 }
 
+function assertSecret(secret: string): void {
+  if (typeof secret !== "string" || secret.length < 16) {
+    throw new StorageError(
+      STORAGE_INVALID_CONFIG,
+      "The local disk secret must be at least 16 characters.",
+    );
+  }
+}
+
 function signature(secret: string, expires: number, key: string): string {
   return createHmac("sha256", secret).update(`v1\n${expires}\n${key}`).digest("base64url");
 }
@@ -147,6 +156,7 @@ export function verifyLocalRead(
   url: string,
   now = new Date(),
 ): string {
+  assertSecret(options.secret);
   const base = endpoint(options.baseUrl);
   let parsed: URL;
   try {
@@ -187,12 +197,7 @@ export function verifyLocalRead(
 
 /** Stores objects under `root`, addressed by a hash of the key. Signing is HMAC-SHA256. */
 export function localDisk(options: LocalDiskOptions): StorageDriver {
-  if (typeof options.secret !== "string" || options.secret.length < 16) {
-    throw new StorageError(
-      STORAGE_INVALID_CONFIG,
-      "The local disk secret must be at least 16 characters.",
-    );
-  }
+  assertSecret(options.secret);
   const base = endpoint(options.baseUrl);
   const root = ensureRoot(resolve(options.root));
   const secret = options.secret;

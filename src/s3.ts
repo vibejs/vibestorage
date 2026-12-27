@@ -159,6 +159,8 @@ function presignGet(config: S3Config, key: string, expiresIn: number, now: Date)
     "X-Amz-Date": amz,
     "X-Amz-Expires": String(expiresIn),
     "X-Amz-SignedHeaders": "host",
+    // The browser saves the object and does not open it, so an uploaded page cannot run.
+    "response-content-disposition": "attachment",
   };
   const { signature } = sign({
     method: "GET",
