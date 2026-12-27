@@ -2,6 +2,8 @@
 
 **Object storage for vibe.js. Local disk and S3-compatible drivers, including R2.**
 
+> **Experimental.** For now this library only gets security fixes, fixes for data loss, and support for new vibe.js versions.
+
 The package name is `@usevibejs/storage`.
 
 ## Install
