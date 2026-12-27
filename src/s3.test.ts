@@ -25,6 +25,11 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+const xmlError = (code: string): Uint8Array =>
+  new TextEncoder().encode(
+    `<?xml version="1.0" encoding="UTF-8"?>\n<Error><Code>${code}</Code><Message>x</Message></Error>`,
+  );
+
 function jsonResponse(
   body: Uint8Array,
   status: number,
@@ -201,6 +206,29 @@ describe("s3Driver", () => {
 });
 
 describe("s3FetchClient", () => {
+  it("does not take a wrong bucket for a missing object", async () => {
+    let answer = jsonResponse(xmlError("NoSuchBucket"), 404);
+    const storage = new Storage({
+      driver: s3Driver({ ...credentials, fetch: async () => answer }),
+      maxBytes: 10,
+      maxFiles: 1,
+      types: ["image/png"],
+    });
+    const wrong = (method: string) => ({
+      code: STORAGE_DRIVER_FAILED,
+      message: `S3 ${method} failed (404 NoSuchBucket).`,
+    });
+    await expect(storage.get("a.png")).rejects.toMatchObject(wrong("GET"));
+    await expect(storage.delete("a.png")).rejects.toMatchObject(wrong("DELETE"));
+    await expect(
+      storage.put({ key: "a.png", bytes: new Uint8Array([1]), type: "image/png" }),
+    ).rejects.toMatchObject(wrong("PUT"));
+    answer = jsonResponse(new Uint8Array(), 404);
+    await expect(storage.delete("a.png")).rejects.toMatchObject({
+      message: "S3 DELETE failed (404).",
+    });
+  });
+
   it("signs PUT, GET, and DELETE with the injected fetch", async () => {
     const calls: { url: string; init: RequestInit }[] = [];
     const fetchImpl = vi.fn<typeof fetch>(async (url, init) => {
@@ -297,7 +325,7 @@ describe("s3FetchClient", () => {
       bytes: new Uint8Array([4]),
       type: "application/octet-stream",
     });
-    fetchImpl.mockResolvedValueOnce(jsonResponse(new Uint8Array(), 404));
+    fetchImpl.mockResolvedValueOnce(jsonResponse(xmlError("NoSuchKey"), 404));
     expect(await driver.get("missing")).toBeUndefined();
     fetchImpl.mockResolvedValueOnce(
       jsonResponse(new Uint8Array(), 200, { "x-amz-meta-filename": "   " }),
@@ -330,7 +358,7 @@ describe("s3FetchClient", () => {
         overwrite: false,
       }),
     ).rejects.toMatchObject({ message: "S3 PUT failed (500)." });
-    fetchImpl.mockResolvedValueOnce(jsonResponse(new Uint8Array(), 404));
+    fetchImpl.mockResolvedValueOnce(jsonResponse(xmlError("NoSuchKey"), 404));
     await driver.delete("missing");
     fetchImpl.mockResolvedValueOnce(jsonResponse(new Uint8Array(), 204));
     await driver.delete("a.png");
