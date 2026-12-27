@@ -1,5 +1,15 @@
 import { readFileSync } from "node:fs";
-import { JsonLogger, Module, VibeFactory, inject, token } from "@usevibejs/server";
+import { defineContract, files, post } from "@usevibejs/contract";
+import {
+  Controller,
+  Handle,
+  JsonLogger,
+  Module,
+  VibeFactory,
+  inject,
+  token,
+  type Ctx,
+} from "@usevibejs/server";
 import { describe, expect, it } from "vitest";
 import type { StorageDriver, StoredPut } from "./driver.ts";
 import {
@@ -418,6 +428,48 @@ describe("module", () => {
     expect(memory.puts).toHaveLength(1);
     await app.close();
   });
+
+  it("does not start when forRoot() is missing", async () => {
+    @Module({ imports: [StorageModule] })
+    class AppModule {}
+    await expect(VibeFactory.create(AppModule, appOptions)).rejects.toMatchObject({
+      code: expect.stringMatching(/9311$/),
+    });
+  });
+
+  it("stores what a files() route receives", async () => {
+    const uploads = defineContract("/uploads", {
+      create: post("/", { access: "public", invalidates: [], body: files(limits) }),
+    });
+    @Controller(uploads)
+    class UploadsController {
+      private readonly storage = inject(STORAGE);
+
+      @Handle(uploads.create)
+      async create(ctx: Ctx<typeof uploads.create>): Promise<void> {
+        await this.storage.upload(ctx.files, { key: (item) => `photos/${item.filename}` });
+      }
+    }
+    const memory = new Memory();
+    @Module({
+      imports: [StorageModule.forRoot({ driver: memory.driver, ...limits })],
+      controllers: [UploadsController],
+    })
+    class AppModule {}
+    const app = await VibeFactory.create(AppModule, appOptions);
+    const { url } = await app.listen(0, "127.0.0.1");
+    const body = new FormData();
+    const bytes = [new Uint8Array([0, 13, 10, 255]), png("b")];
+    body.append("photo", new Blob([bytes[0]], { type: "image/png" }), "a.png");
+    body.append("photo", new Blob([bytes[1]], { type: "image/png" }), "b.png");
+    const response = await fetch(new URL("/uploads", url), { method: "POST", body });
+    expect(response.status).toBe(204);
+    expect(memory.puts).toMatchObject([
+      { key: "photos/a.png", type: "image/png", bytes: bytes[0] },
+      { key: "photos/b.png", type: "image/png", bytes: bytes[1] },
+    ]);
+    await app.close();
+  });
 });
 
 describe("package manifest", () => {
@@ -430,10 +482,7 @@ describe("package manifest", () => {
       sideEffects: boolean;
       type: string;
     };
-    expect(manifest.peerDependencies["@usevibejs/server"]).toBe("^0.1.0");
-    expect(Object.values(manifest.peerDependencies).every((range) => range === "^0.1.0")).toBe(
-      true,
-    );
+    expect(manifest.peerDependencies).toEqual({ "@usevibejs/server": "^0.2.0" });
     expect(manifest.dependencies).toBeUndefined();
     expect(JSON.stringify(manifest)).not.toMatch(/file:|link:|workspace:/);
     expect(manifest.sideEffects).toBe(false);

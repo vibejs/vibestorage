@@ -52,6 +52,7 @@
   "devDependencies": {
     "@changesets/cli": "catalog:",
     "@types/node": "catalog:",
+    "@usevibejs/contract": "catalog:",
     "@usevibejs/server": "catalog:",
     "@vitest/coverage-v8": "catalog:",
     "oxfmt": "catalog:",
@@ -61,7 +62,7 @@
     "vitest": "catalog:"
   },
   "peerDependencies": {
-    "@usevibejs/server": "^0.1.0"
+    "@usevibejs/server": "^0.2.0"
   },
   "engines": {
     "node": "^24.15.0 || >=26"

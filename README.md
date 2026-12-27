@@ -39,7 +39,7 @@ await storage.delete("photos/a.png");
 await storage.upload(ctx.files);
 ```
 
-`ctx.files` is the array from `files({ maxBytes, maxFiles, types })`. A type ending in `/*` matches that type's subtypes, except the ones in which a browser runs scripts: HTML, XML and SVG. Add `"image/svg+xml"` to accept SVG files. The type is what the client says. Nothing checks it against the bytes.
+`ctx.files` is the array of a route with `body: files({ maxBytes, maxFiles, types })` from `@usevibejs/contract`. A type ending in `/*` matches that type's subtypes, except the ones in which a browser runs scripts: HTML, XML and SVG. Add `"image/svg+xml"` to accept SVG files. The type is what the client says. Nothing checks it against the bytes.
 
 ## Local files
 
