@@ -1,4 +1,9 @@
-import { STORAGE_DRIVER_FAILED, STORAGE_INVALID_CONFIG, StorageError } from "./errors.ts";
+import {
+  STORAGE_DRIVER_FAILED,
+  STORAGE_EXISTS,
+  STORAGE_INVALID_CONFIG,
+  StorageError,
+} from "./errors.ts";
 import type { ObjectBody, StorageDriver } from "./driver.ts";
 import { assertKey } from "./key.ts";
 import { assertExpires, optionalFilename } from "./limits.ts";
@@ -20,6 +25,8 @@ export interface S3Client {
     readonly body: Uint8Array;
     readonly type: string;
     readonly filename?: string;
+    /** When false, send `If-None-Match: *` and reject when the key is taken. */
+    readonly overwrite: boolean;
   }): Promise<void>;
   getObject(input: {
     readonly bucket: string;
@@ -186,6 +193,7 @@ async function send(
   body: Uint8Array | undefined,
   contentType: string | undefined,
   filename: string | undefined,
+  overwrite = true,
 ): Promise<Response> {
   const payload = body ?? new Uint8Array();
   const payloadHash = sha256Hex(payload);
@@ -197,6 +205,7 @@ async function send(
     "x-amz-date": amz,
   };
   if (contentType !== undefined) headers["content-type"] = contentType;
+  if (!overwrite) headers["if-none-match"] = "*";
   const safeName = optionalFilename(filename);
   if (safeName !== undefined) headers["x-amz-meta-filename"] = awsUriEncode(safeName);
   const signed = sign({
@@ -234,7 +243,12 @@ export function s3FetchClient(options: S3DriverOptions): S3Client {
   const config = resolveS3Config(options);
   return {
     async putObject(input) {
-      const response = await send(config, "PUT", input.key, input.body, input.type, input.filename);
+      const { key, body, type, filename, overwrite } = input;
+      const response = await send(config, "PUT", key, body, type, filename, overwrite);
+      if (response.status === 412) {
+        await response.arrayBuffer();
+        throw new StorageError(STORAGE_EXISTS, `An object is already stored for ${key}.`);
+      }
       if (!success(response.status)) await failed(response, "PUT");
       await response.arrayBuffer();
     },
@@ -287,6 +301,7 @@ export function s3Driver(options: S3DriverOptions): StorageDriver {
         body: object.bytes,
         type: object.type,
         filename: optionalFilename(object.filename),
+        overwrite: object.overwrite,
       });
     },
     async get(key) {

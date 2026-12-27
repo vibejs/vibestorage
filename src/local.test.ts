@@ -1,8 +1,9 @@
 import { mkdir, mkdtemp, readdir, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import {
+  STORAGE_EXISTS,
   STORAGE_INVALID_CONFIG,
   STORAGE_INVALID_KEY,
   STORAGE_INVALID_SIGNATURE,
@@ -11,6 +12,8 @@ import {
   type LocalDiskOptions,
 } from "./index.ts";
 import { Storage } from "./storage.ts";
+
+vi.mock(import("node:fs/promises"), { spy: true });
 
 const secret = "test-secret-value";
 const roots: string[] = [];
@@ -79,13 +82,24 @@ describe("localDisk", () => {
     const now = new Date("2026-01-02T03:04:05.000Z");
     const disk = localDisk(options(dir, { baseUrl: "https://app.example/files/" }));
     const bytes = new TextEncoder().encode("hello");
-    await disk.put({ key: "photos/ça.png", bytes, type: "image/png", filename: "ça.png" });
+    await disk.put({
+      key: "photos/ça.png",
+      bytes,
+      type: "image/png",
+      filename: "ça.png",
+      overwrite: false,
+    });
     expect(await disk.get("photos/ça.png")).toEqual({
       bytes,
       type: "image/png",
       filename: "ça.png",
     });
-    await disk.put({ key: "photos/ça.png", bytes: new Uint8Array([1]), type: "image/png" });
+    await disk.put({
+      key: "photos/ça.png",
+      bytes: new Uint8Array([1]),
+      type: "image/png",
+      overwrite: true,
+    });
     expect(await disk.get("photos/ça.png")).toEqual({
       bytes: new Uint8Array([1]),
       type: "image/png",
@@ -98,17 +112,59 @@ describe("localDisk", () => {
     expect(await disk.get("photos/ça.png")).toBeUndefined();
     await disk.delete("missing.png");
     const origin = localDisk(options(dir, { baseUrl: "http://app.example" }));
-    await origin.put({ key: "a.png", bytes, type: "image/png", filename: "   " });
+    await origin.put({ key: "a.png", bytes, type: "image/png", filename: "   ", overwrite: false });
     const bare = await origin.signedReadUrl("a.png", 60, now);
     expect(bare.startsWith("http://app.example/a.png?")).toBe(true);
     expect(verifyLocalRead({ baseUrl: "http://app.example/", secret }, bare, now)).toBe("a.png");
+  });
+
+  it("keeps an existing object, also when two writers race for its key", async () => {
+    const dir = await tempDir();
+    const disk = localDisk(options(dir));
+    const put = (byte: number) =>
+      disk.put({
+        key: "a.png",
+        bytes: new Uint8Array([byte]),
+        type: "image/png",
+        overwrite: false,
+      });
+    const results = await Promise.allSettled([1, 2, 3, 4].map(put));
+    const winner = results.findIndex((result) => result.status === "fulfilled") + 1;
+    expect(results.filter((result) => result.status === "rejected")).toEqual(
+      Array.from({ length: 3 }, () => ({
+        status: "rejected",
+        reason: expect.objectContaining({ code: STORAGE_EXISTS }),
+      })),
+    );
+    expect((await disk.get("a.png"))?.bytes).toEqual(new Uint8Array([winner]));
+    const files = await readdir(dir, { recursive: true, withFileTypes: true });
+    expect(files.filter((entry) => entry.isFile())).toHaveLength(2);
+    await disk.delete("a.png");
+    await put(9);
+    expect((await disk.get("a.png"))?.bytes).toEqual(new Uint8Array([9]));
+  });
+
+  it("does not call a key taken when its file cannot be created", async () => {
+    const disk = localDisk(options(await tempDir()));
+    const full = Object.assign(new Error("no space left on device"), { code: "ENOSPC" });
+    vi.mocked(writeFile)
+      .mockResolvedValueOnce()
+      .mockResolvedValueOnce()
+      .mockRejectedValueOnce(full);
+    const bytes = new Uint8Array([1]);
+    await expect(
+      disk.put({ key: "a.png", bytes, type: "image/png", overwrite: false }),
+    ).rejects.toBe(full);
+    await disk.put({ key: "a.png", bytes, type: "image/png", overwrite: false });
   });
 
   it("rejects bad keys and expiry on the driver", async () => {
     const dir = await tempDir();
     const disk = localDisk(options(dir));
     const bytes = new Uint8Array([1]);
-    await expect(disk.put({ key: "../x", bytes, type: "image/png" })).rejects.toMatchObject({
+    await expect(
+      disk.put({ key: "../x", bytes, type: "image/png", overwrite: false }),
+    ).rejects.toMatchObject({
       code: STORAGE_INVALID_KEY,
     });
     await expect(disk.get("../x")).rejects.toMatchObject({ code: STORAGE_INVALID_KEY });
@@ -125,7 +181,12 @@ describe("localDisk", () => {
     const dir = await tempDir();
     const now = new Date("2026-01-02T03:04:05.000Z");
     const disk = localDisk(options(dir));
-    await disk.put({ key: "a.png", bytes: new Uint8Array([1]), type: "image/png" });
+    await disk.put({
+      key: "a.png",
+      bytes: new Uint8Array([1]),
+      type: "image/png",
+      overwrite: false,
+    });
     const url = await disk.signedReadUrl("a.png", 60, now);
     const parsed = new URL(url);
     parsed.searchParams.set("sig", "aa");
@@ -183,7 +244,7 @@ describe("localDisk", () => {
     const dir = await tempDir();
     const disk = localDisk(options(dir));
     const bytes = new Uint8Array([1, 2]);
-    await disk.put({ key: "a.png", bytes, type: "image/png", filename: "a.png" });
+    await disk.put({ key: "a.png", bytes, type: "image/png", filename: "a.png", overwrite: false });
     const place = await paths(dir);
     await writeFile(place.meta, "not-json");
     await expect(disk.get("a.png")).rejects.toThrow(/unreadable/);

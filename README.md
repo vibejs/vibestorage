@@ -68,6 +68,8 @@ Inject `STORAGE` and call `upload`, `put`, `get`, `delete`, or `signedReadUrl`. 
 
 A key is a relative path of at most 1024 characters. `/`, `\`, control characters, and empty, `.`, or `..` segments are rejected. `upload` defaults to `<random>/<filename>` and refuses a repeated key.
 
+`put` and `upload` never replace an object: a taken key raises `STORAGE_EXISTS`. Pass `overwrite: true` to `put` to replace one. S3 and R2 check this with `If-None-Match: *`; an S3-compatible store that ignores this header replaces the object.
+
 ## Error codes
 
 See [docs/errors.md](docs/errors.md).

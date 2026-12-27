@@ -26,6 +26,8 @@ export interface PutObject {
   readonly bytes: Uint8Array;
   readonly type: string;
   readonly filename?: string;
+  /** Replaces the object that has this key. Default false: a taken key raises `STORAGE_EXISTS`. */
+  readonly overwrite?: boolean;
 }
 
 /** Metadata returned by `put` and `upload`. `get` adds `bytes`. */
@@ -134,7 +136,8 @@ export class Storage {
   }
 
   /**
-   * Stores every file, or none of them when a later driver call fails.
+   * Stores every file, or none of them when a later driver call fails. It never replaces an object:
+   * a taken key raises `STORAGE_EXISTS`.
    * Limits apply again here even when the route already applied `files()`.
    */
   async upload(
@@ -173,6 +176,7 @@ export class Storage {
       bytes: input.bytes,
       type,
       filename: optionalFilename(input.filename),
+      overwrite: input.overwrite === true,
     };
   }
 

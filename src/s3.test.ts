@@ -2,6 +2,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import type { S3Client } from "./s3.ts";
 import {
   STORAGE_DRIVER_FAILED,
+  STORAGE_EXISTS,
   STORAGE_INVALID_CONFIG,
   STORAGE_INVALID_KEY,
   STORAGE_TYPE_REJECTED,
@@ -146,7 +147,7 @@ describe("s3Driver", () => {
       code: STORAGE_INVALID_CONFIG,
     });
     await expect(
-      r2.put({ key: "../x", bytes: new Uint8Array(), type: "image/png" }),
+      r2.put({ key: "../x", bytes: new Uint8Array(), type: "image/png", overwrite: false }),
     ).rejects.toMatchObject({
       code: STORAGE_INVALID_KEY,
     });
@@ -228,6 +229,7 @@ describe("s3FetchClient", () => {
       body: new Uint8Array([1, 2]),
       type: "image/png",
       filename: "ça.png",
+      overwrite: true,
     });
     const put = calls[0];
     expect(put?.url).toBe("https://assets.s3.us-east-1.amazonaws.com/a.png");
@@ -253,6 +255,7 @@ describe("s3FetchClient", () => {
       body: new Uint8Array(),
       type: "image/png",
       filename: "   ",
+      overwrite: true,
     });
     const emptyHeaders = new Headers(calls[2]?.init.headers);
     expect(emptyHeaders.get("x-amz-content-sha256")).toBe(EMPTY_PAYLOAD_SHA256);
@@ -261,6 +264,23 @@ describe("s3FetchClient", () => {
     await client.deleteObject({ bucket: "assets", key: "a.png" });
     expect(calls[3]?.init.method).toBe("DELETE");
     expect(calls[3]?.init.body).toBeUndefined();
+  });
+
+  it("asks S3 to keep an existing object unless it may be replaced", async () => {
+    const answers = [200, 412, 200];
+    const fetchImpl = vi.fn<typeof fetch>(async () =>
+      jsonResponse(new Uint8Array(), answers.shift() ?? 500),
+    );
+    const driver = s3Driver({ ...credentials, fetch: fetchImpl });
+    const object = { key: "a.png", bytes: new Uint8Array([1]), type: "image/png" };
+    await driver.put({ ...object, overwrite: false });
+    await expect(driver.put({ ...object, overwrite: false })).rejects.toMatchObject({
+      code: STORAGE_EXISTS,
+    });
+    await driver.put({ ...object, overwrite: true });
+    const headers = fetchImpl.mock.calls.map(([, init]) => new Headers(init?.headers));
+    expect(headers.map((item) => item.get("if-none-match"))).toEqual(["*", "*", null]);
+    expect(headers[0]?.get("authorization")).toContain("content-type;host;if-none-match;");
   });
 
   it("maps status codes and falls back to global fetch", async () => {
@@ -294,10 +314,20 @@ describe("s3FetchClient", () => {
       });
     }
     fetchImpl.mockResolvedValueOnce(jsonResponse(new Uint8Array(), 200));
-    await driver.put({ key: "a.png", bytes: new Uint8Array([1]), type: "image/png" });
+    await driver.put({
+      key: "a.png",
+      bytes: new Uint8Array([1]),
+      type: "image/png",
+      overwrite: false,
+    });
     fetchImpl.mockResolvedValueOnce(jsonResponse(new Uint8Array(), 500));
     await expect(
-      driver.put({ key: "a.png", bytes: new Uint8Array([1]), type: "image/png" }),
+      driver.put({
+        key: "a.png",
+        bytes: new Uint8Array([1]),
+        type: "image/png",
+        overwrite: false,
+      }),
     ).rejects.toMatchObject({ message: "S3 PUT failed (500)." });
     fetchImpl.mockResolvedValueOnce(jsonResponse(new Uint8Array(), 404));
     await driver.delete("missing");
