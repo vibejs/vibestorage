@@ -314,12 +314,21 @@ describe("s3FetchClient", () => {
       });
     }
     fetchImpl.mockResolvedValueOnce(jsonResponse(new Uint8Array(), 200));
-    const object = { key: "a.png", bytes: new Uint8Array([1]), type: "image/png" };
-    await driver.put({ ...object, overwrite: false });
-    fetchImpl.mockResolvedValueOnce(jsonResponse(new Uint8Array(), 500));
-    await expect(driver.put({ ...object, overwrite: false })).rejects.toMatchObject({
-      message: "S3 PUT failed (500).",
+    await driver.put({
+      key: "a.png",
+      bytes: new Uint8Array([1]),
+      type: "image/png",
+      overwrite: false,
     });
+    fetchImpl.mockResolvedValueOnce(jsonResponse(new Uint8Array(), 500));
+    await expect(
+      driver.put({
+        key: "a.png",
+        bytes: new Uint8Array([1]),
+        type: "image/png",
+        overwrite: false,
+      }),
+    ).rejects.toMatchObject({ message: "S3 PUT failed (500)." });
     fetchImpl.mockResolvedValueOnce(jsonResponse(new Uint8Array(), 404));
     await driver.delete("missing");
     fetchImpl.mockResolvedValueOnce(jsonResponse(new Uint8Array(), 204));
