@@ -109,7 +109,9 @@ describe("Storage limits", () => {
       const driver = { ...memory.driver, [missing]: undefined };
       expect(() => new Storage({ ...base, driver: driver as StorageDriver })).toThrow(/driver/);
     }
-    expect(new StorageError(STORAGE_INVALID_CONFIG, "bad", { cause: 1 }).cause).toBe(1);
+    const error = new StorageError(STORAGE_INVALID_CONFIG, "bad", { cause: 1 });
+    expect(error.cause).toBe(1);
+    expect(String(error)).toBe("StorageError: [STORAGE_INVALID_CONFIG] bad");
     expect(new StorageError(STORAGE_INVALID_CONFIG, "bad").name).toBe("StorageError");
   });
 
@@ -270,7 +272,7 @@ describe("Storage objects", () => {
     await expect(
       storage.put({ key: "a.png", bytes: png("h"), type: "image/png" }),
     ).rejects.toMatchObject({
-      message: "S3 PUT failed (500).",
+      message: "[STORAGE_DRIVER_FAILED] S3 PUT failed (500).",
     });
     memory.storageError = false;
     memory.driver.get = () => {

@@ -216,7 +216,7 @@ describe("s3FetchClient", () => {
     });
     const wrong = (method: string) => ({
       code: STORAGE_DRIVER_FAILED,
-      message: `S3 ${method} failed (404 NoSuchBucket).`,
+      message: `[STORAGE_DRIVER_FAILED] S3 ${method} failed (404 NoSuchBucket).`,
     });
     await expect(storage.get("a.png")).rejects.toMatchObject(wrong("GET"));
     await expect(storage.delete("a.png")).rejects.toMatchObject(wrong("DELETE"));
@@ -225,7 +225,7 @@ describe("s3FetchClient", () => {
     ).rejects.toMatchObject(wrong("PUT"));
     answer = jsonResponse(new Uint8Array(), 404);
     await expect(storage.delete("a.png")).rejects.toMatchObject({
-      message: "S3 DELETE failed (404).",
+      message: "[STORAGE_DRIVER_FAILED] S3 DELETE failed (404).",
     });
   });
 
@@ -339,7 +339,7 @@ describe("s3FetchClient", () => {
       fetchImpl.mockResolvedValueOnce(jsonResponse(new Uint8Array(), status));
       await expect(driver.get("a.png")).rejects.toMatchObject({
         code: STORAGE_DRIVER_FAILED,
-        message: `S3 GET failed (${status}).`,
+        message: `[STORAGE_DRIVER_FAILED] S3 GET failed (${status}).`,
       });
     }
     fetchImpl.mockResolvedValueOnce(jsonResponse(new Uint8Array(), 200));
@@ -357,14 +357,14 @@ describe("s3FetchClient", () => {
         type: "image/png",
         overwrite: false,
       }),
-    ).rejects.toMatchObject({ message: "S3 PUT failed (500)." });
+    ).rejects.toMatchObject({ message: "[STORAGE_DRIVER_FAILED] S3 PUT failed (500)." });
     fetchImpl.mockResolvedValueOnce(jsonResponse(xmlError("NoSuchKey"), 404));
     await driver.delete("missing");
     fetchImpl.mockResolvedValueOnce(jsonResponse(new Uint8Array(), 204));
     await driver.delete("a.png");
     fetchImpl.mockResolvedValueOnce(jsonResponse(new Uint8Array(), 500));
     await expect(driver.delete("a.png")).rejects.toMatchObject({
-      message: "S3 DELETE failed (500).",
+      message: "[STORAGE_DRIVER_FAILED] S3 DELETE failed (500).",
     });
     expect(String(fetchImpl.mock.calls[0]?.[0])).toContain(
       "https://accountid.r2.cloudflarestorage.com/assets/a.png",
