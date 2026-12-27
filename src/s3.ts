@@ -224,9 +224,15 @@ async function send(
   });
 }
 
-async function failed(response: Response, method: string): Promise<never> {
-  await response.arrayBuffer();
-  throw new StorageError(STORAGE_DRIVER_FAILED, `S3 ${method} failed (${response.status}).`);
+/** The code in the XML body of an S3 error, such as `NoSuchBucket`. */
+async function errorCode(response: Response): Promise<string> {
+  const body = new TextDecoder().decode(await response.arrayBuffer());
+  return /<Code>(\w+)<\/Code>/.exec(body)?.[1] ?? "";
+}
+
+async function failed(response: Response, method: string, code?: string): Promise<never> {
+  const reason = `${response.status} ${code ?? (await errorCode(response))}`.trim();
+  throw new StorageError(STORAGE_DRIVER_FAILED, `S3 ${method} failed (${reason}).`);
 }
 
 /** HTTP client for S3 and R2. Signs each call with SigV4 headers. */
@@ -240,11 +246,12 @@ export function s3FetchClient(options: S3DriverOptions): S3Client {
     },
     async getObject(input) {
       const response = await send(config, "GET", input.key, undefined, undefined, undefined);
-      if (response.status === 404) {
-        await response.arrayBuffer();
-        return undefined;
+      if (!success(response.status)) {
+        const code = await errorCode(response);
+        // Only this code means that the object is missing: a wrong bucket is a 404 as well.
+        if (code === "NoSuchKey") return undefined;
+        await failed(response, "GET", code);
       }
-      if (!success(response.status)) await failed(response, "GET");
       const bytes = new Uint8Array(await response.arrayBuffer());
       const type = response.headers.get("content-type") ?? "application/octet-stream";
       const filename = filenameFrom(response.headers.get("x-amz-meta-filename"));
@@ -254,11 +261,8 @@ export function s3FetchClient(options: S3DriverOptions): S3Client {
     },
     async deleteObject(input) {
       const response = await send(config, "DELETE", input.key, undefined, undefined, undefined);
-      if (response.status === 404 || success(response.status)) {
-        await response.arrayBuffer();
-        return;
-      }
-      await failed(response, "DELETE");
+      const code = await errorCode(response);
+      if (!success(response.status) && code !== "NoSuchKey") await failed(response, "DELETE", code);
     },
   };
 }
