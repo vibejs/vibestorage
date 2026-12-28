@@ -8,6 +8,8 @@ The package name is `@usevibejs/storage`.
 
 ## Install
 
+> **Not on npm yet.** The first version comes with vibe.js 0.2, and the commands below work from then on.
+
 ```bash
 pnpm add @usevibejs/storage @usevibejs/server
 ```
@@ -109,7 +111,7 @@ pnpm check
 
 ## Releases
 
-Releases use changesets. A maintainer runs the Release workflow from main. Do not publish by hand.
+Releases use changesets. A maintainer runs the Release workflow from main. Only the first version is published by hand, because npm accepts a trusted publisher only for a package that exists.
 
 ## License
 
